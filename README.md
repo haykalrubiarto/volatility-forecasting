@@ -16,7 +16,7 @@ already happened, so the model only has to guess one. It's like guessing someone
 seeing 21 of the grades.
 
 No future data leaks in, so the usual look-ahead checks pass. Theory says the overlap alone is worth
-(21/22)² = 0.91, which is what both models score on noise.
+(21/22)² = 0.91, and both models score about that on noise.
 
 ## Results
 
