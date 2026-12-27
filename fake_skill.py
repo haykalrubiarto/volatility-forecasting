@@ -1,0 +1,251 @@
+"""How much volatility forecasting "skill" can the evaluation setup invent?
+
+Experiment 1: a linear model and a small LSTM, four ways of setting up the test. Run
+on pure noise, where there is nothing to forecast and any skill is fake, then on SPY.
+
+Experiment 2: a simulated market where the perfect forecast is known. Does the
+usual scoring recognise it, or does it prefer yesterday's rolling average?
+
+pip install yfinance arch matplotlib EMD-signal torch
+python fake_skill.py           run both experiments and save fake_skill.png
+python fake_skill.py --check   self-test (no internet)
+"""
+import sys
+
+import numpy as np
+import pandas as pd
+
+WINDOW = 22  # trading days in a month
+LAGS = 5
+SETUPS = {
+    "Honest: next 22 days": "honest",
+    "Scale before splitting": "scale",
+    "Decompose before splitting": "decompose",
+    "Target 21/22 already known": "overlap",
+}
+MODELS = ["linear", "lstm"]
+
+
+def load_returns(ticker):
+    import yfinance as yf
+
+    close = yf.download(ticker, start="2010-01-01", auto_adjust=True, progress=False)["Close"].squeeze()
+    if len(close) < 1000:
+        sys.exit(f"Not enough price data for {ticker!r}. Check the ticker and your connection.")
+    # Percent, not decimals: GARCH fitting is unstable on tiny numbers.
+    return 100 * np.log(close).diff().dropna()
+
+
+def rolling_vol(returns):
+    return np.sqrt((returns**2).rolling(WINDOW).mean())
+
+
+def fit_predict(series, target, horizon, model="linear", scale_on_all=False):
+    """Train on the first 70% of days, predict the rest from the last few values.
+
+    Returns (actual, predicted) for the test days. Row t may use data up to day t only,
+    unless scale_on_all lets the scaling see the test period too.
+    """
+    split = int(len(series) * 0.7)
+    seen = series if scale_on_all else series.iloc[:split]
+    low, size = seen.min(), seen.max() - seen.min()
+    X = pd.concat([(series.shift(k) - low) / size for k in reversed(range(LAGS))], axis=1)
+    y = (target - low) / size
+    ok = X.notna().all(axis=1) & y.notna()
+    # Stop training `horizon` days early so no training answer reaches into the test period.
+    train = ok & (np.arange(len(series)) < split - horizon)
+    test = ok & (np.arange(len(series)) >= split)
+    fit = {"linear": linear, "lstm": lstm}[model]
+    predicted = fit(X[train].to_numpy(), y[train].to_numpy(), X[test].to_numpy())
+    return target[test], pd.Series(predicted * size + low, index=X.index[test])
+
+
+def linear(X, y, X_test):
+    beta = np.linalg.lstsq(np.c_[np.ones(len(X)), X], y, rcond=None)[0]
+    return np.c_[np.ones(len(X_test)), X_test] @ beta
+
+
+def lstm(X, y, X_test, hidden=16, epochs=20, batch=64):
+    import torch
+    from torch import nn
+
+    torch.manual_seed(0)
+    torch.set_num_threads(1)  # faster than many threads on a network this small
+    X, y, X_test = (torch.tensor(a, dtype=torch.float32) for a in (X[..., None], y, X_test[..., None]))
+    net, head = nn.LSTM(1, hidden, batch_first=True), nn.Linear(hidden, 1)
+
+    def forward(x):
+        return head(net(x)[0][:, -1])[:, 0]
+
+    # shortcut: fixed settings, never tuned; tune on a validation period to compare models fairly
+    optimizer = torch.optim.Adam([*net.parameters(), *head.parameters()], lr=0.005)
+    for _ in range(epochs):
+        for rows in torch.randperm(len(X)).split(batch):
+            optimizer.zero_grad()
+            nn.functional.mse_loss(forward(X[rows]), y[rows]).backward()
+            optimizer.step()
+    with torch.no_grad():
+        return forward(X_test).double().numpy()
+
+
+def decompose(series):
+    """Split a series into slow-to-fast parts that sum back to it, using ALL of it at once.
+
+    Plain EMD. The CEEMDAN variant scores about the same on noise (0.50 vs 0.51) but is far slower.
+    """
+    from PyEMD import EMD
+
+    for part in EMD().emd(series.to_numpy()):
+        yield pd.Series(part, index=series.index)
+
+
+def run_setup(returns, setup, model="linear"):
+    vol = rolling_vol(returns)
+    if setup == "honest":
+        return fit_predict(vol, vol.shift(-WINDOW), WINDOW, model)
+    if setup == "scale":
+        return fit_predict(vol, vol.shift(-WINDOW), WINDOW, model, scale_on_all=True)
+    if setup == "overlap":
+        return fit_predict(vol, vol.shift(-1), 1, model)
+    if setup == "decompose":
+        size = returns.abs()
+        predicted = sum(fit_predict(p, p.shift(-1), 1, model)[1] for p in decompose(size))
+        return size.shift(-1)[predicted.index], predicted
+    raise ValueError(setup)
+
+
+def r2(actual, predicted):
+    return 1 - ((actual - predicted) ** 2).sum() / ((actual - actual.mean()) ** 2).sum()
+
+
+def noise(seed, n=4000):
+    return pd.Series(np.random.default_rng(seed).normal(size=n))
+
+
+def simulate_garch(seed, n=4000, omega=0.02, alpha=0.10, beta=0.88):
+    """Returns plus the true variance of each day, which is fixed the evening before."""
+    shocks = np.random.default_rng(seed).normal(size=n)
+    r, var = np.zeros(n), np.ones(n)
+    for t in range(n):
+        if t:
+            var[t] = omega + alpha * r[t - 1] ** 2 + beta * var[t - 1]
+        r[t] = shocks[t] * np.sqrt(var[t])
+    return pd.Series(r), pd.Series(var)
+
+
+def compare(returns, model_var):
+    """Model variance vs yesterday's rolling volatility, scored two ways (lower is better)."""
+    truth = rolling_vol(returns)
+    copy = truth.shift(1)
+    days = copy.notna() & model_var.notna()
+    r, v = returns[days], model_var[days]
+
+    def qlike(var):
+        return (np.log(var) + r**2 / var).mean()
+
+    def rmse(vol):
+        return np.sqrt(((truth[days] - vol) ** 2).mean())
+
+    return pd.DataFrame({
+        "RMSE vs rolling volatility": [rmse(np.sqrt(v)), rmse(copy[days])],
+        "QLIKE vs next day's return": [qlike(v), qlike(copy[days] ** 2)],
+    }, index=["model", "copy yesterday"])
+
+
+def garch_forecast(returns):
+    from arch import arch_model
+
+    split = int(len(returns) * 0.7)
+    # shortcut: fitted once on the first 70%, refit monthly if used for real forecasts
+    fit = arch_model(returns, mean="Zero", vol="GARCH", p=1, q=1).fit(last_obs=split, disp="off")
+    var = fit.forecast(horizon=1, start=split - 1, reindex=False).variance["h.1"]
+    return var.reindex(returns.index).shift(1)
+
+
+def plot(noise_r2, spy_r2, path):
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from matplotlib.patches import Patch
+
+    ink, muted = "#191919", "#666666"
+    colors = {"linear": "#257de0", "lstm": "#f47230"}
+    fig, axes = plt.subplots(1, 2, figsize=(11, 4.2), sharey=True, sharex=True)
+    panels = [(axes[0], noise_r2, "Pure noise: nothing to forecast"), (axes[1], spy_r2, "SPY, 2010 to today")]
+    for ax, scores, title in panels:
+        for offset, model in zip((-0.17, 0.17), MODELS):
+            for i, score in enumerate(scores[model]):
+                ax.barh(i + offset, score, height=0.3, color=colors[model])
+                ax.text(max(score, 0) + 0.02, i + offset, f"{score:.2f}", va="center", color=ink, fontsize=9)
+        ax.axvline(0, color=muted, lw=1)
+        ax.set_title(title, loc="left", color=ink, fontsize=11)
+        ax.set_xlabel("Reported R² on unseen days", color=muted)
+        ax.tick_params(colors=muted, length=0)
+        ax.spines[:].set_visible(False)
+    axes[0].set_yticks(range(len(SETUPS)), list(SETUPS), color=ink)
+    axes[0].invert_yaxis()
+    axes[0].set_xlim(min(0, noise_r2.min().min(), spy_r2.min().min()) - 0.05, 1.12)
+    fig.suptitle("Same models, same data. Only the test setup changes.", x=0.01, ha="left", color=ink, fontsize=14)
+    fig.legend(handles=[Patch(color=colors["linear"], label="Linear model"), Patch(color=colors["lstm"], label="LSTM")],
+               loc="upper right", ncols=2, frameon=False)
+    fig.tight_layout(rect=(0, 0, 1, 0.97))
+    fig.savefig(path, dpi=160, facecolor="white")
+
+
+def score_setups(returns):
+    """R² for every setup (rows) and model (columns)."""
+    return pd.DataFrame({m: {name: r2(*run_setup(returns, s, m)) for name, s in SETUPS.items()} for m in MODELS})
+
+
+def main(noise_runs=30, runs=200):
+    noise_runs_r2 = pd.concat({s: score_setups(noise(s)) for s in range(noise_runs)})
+    by_setup = noise_runs_r2.groupby(level=1, sort=False)
+    noise_r2 = by_setup.mean()
+    spy = load_returns("SPY")
+    spy_r2 = score_setups(spy)
+    table = pd.concat({"noise mean": noise_r2, "noise 5%": by_setup.quantile(0.05),
+                       "noise 95%": by_setup.quantile(0.95), "SPY": spy_r2}, axis=1)
+    print(f"\n1. Out-of-sample R², {noise_runs} noise markets and SPY\n{table.round(3).to_string()}")
+
+    vol = rolling_vol(spy)
+    actual, _ = run_setup(spy, "overlap")
+    print(f"\nSPY overlap setup, copying yesterday's number with no model: R² {r2(actual, vol[actual.index]):.3f}")
+
+    wins = pd.DataFrame([compare(*simulate_garch(s)).idxmin() for s in range(runs)]).eq("model").mean()
+    print(f"\n2. How often each score picks the PERFECT forecast over copying yesterday, {runs} simulated markets")
+    print(wins.map("{:.0%}".format).to_string())
+    print(f"\nSame comparison on SPY, model = GARCH(1,1), lower is better\n{compare(spy, garch_forecast(spy)).round(4).to_string()}")
+
+    plot(noise_r2, spy_r2, "fake_skill.png")
+    print("\nSaved fake_skill.png")
+
+
+def check():
+    scores = pd.DataFrame([{s: r2(*run_setup(noise(i), s)) for s in SETUPS.values()} for i in range(20)]).mean()
+    print(scores.round(3).to_string())
+    assert scores["honest"] < 0.02, "found skill in pure noise"
+    # Two 22-day windows sharing 21 days have correlation 21/22 when returns are independent.
+    assert abs(scores["overlap"] - (21 / 22) ** 2) < 0.03
+    assert abs(scores["scale"] - scores["honest"]) < 1e-9
+    assert scores["decompose"] > 0.3
+
+    net = {s: r2(*run_setup(noise(0), s, "lstm")) for s in ("honest", "overlap")}
+    assert net["honest"] < 0.02 and net["overlap"] > 0.85, net
+
+    # Rewrite the future and see whether the first test-day forecast moves. Only true leaks should.
+    r = noise(0)
+    changed = r.copy()
+    changed.iloc[int(len(r) * 0.7) + 1:] *= 3
+    for model in MODELS:
+        moved = {s: bool(abs(run_setup(r, s, model)[1].iloc[0] - run_setup(changed, s, model)[1].iloc[0]) > 1e-9)
+                 for s in SETUPS.values()}
+        print(f"{model} forecast moves when the future changes:", moved)
+        assert not moved["honest"] and moved["decompose"]
+        assert not moved["overlap"], "overlap is a badly chosen question, not a leak"
+
+    assert np.allclose(sum(decompose(r)), r), "parts must add back up to the series"
+    print("self-check passed")
+
+
+if __name__ == "__main__":
+    check() if "--check" in sys.argv else main()
