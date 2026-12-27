@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>This model predicted random numbers</title>
+<meta name="description" content="An interactive demo of how a broken test makes a volatility forecasting model look brilliant on pure noise.">
+<meta property="og:title" content="This model predicted random numbers">
+<meta property="og:description" content="It had seen most of the answer. Slide the sheets apart and watch the score fall.">
+<meta property="og:image" content="https://haykalrubiarto.github.io/volatility-forecasting/preview.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath fill='%232f55ff' d='M1 3h22v20H1z'/%3E%3Cpath fill='%23ff5b45' d='M9 9h22v20H9z'/%3E%3Cpath fill='%232e1b3a' d='M9 9h14v14H9z'/%3E%3C/svg%3E">
+<link rel="preload" href="fonts/schibsted-grotesk-latin.woff2" as="font" type="font/woff2" crossorigin>
+<style>
+@font-face {
+  font-family: "Schibsted Grotesk";
+  font-weight: 400 900;
+  font-display: swap;
+  src: url("fonts/schibsted-grotesk-latin.woff2") format("woff2");
+}
+/* Blue is what the model knows, red is what it predicts, the dark overprint is both. */
+:root {
+  --paper: #f1f3f8; --ink: #1c1238; --blue: #2f55ff; --red: #ff5b45; --both: #2e1b3a;
+  --blue-text: #2346e0; --red-text: #b92a17; --pad: clamp(1.25rem, 4.45vw, 4rem);
+}
+* { box-sizing: border-box; margin: 0; }
+::selection { background: var(--blue); color: #fff; }
+:focus-visible { outline: 3px solid var(--ink); outline-offset: 4px; }
+body {
+  font: 500 1.125rem/1.45 "Schibsted Grotesk", system-ui, sans-serif;
+  color: var(--ink); background: var(--paper);
+}
+.wrap { max-width: 90rem; margin: 0 auto; padding: 0 var(--pad); }
+a { color: inherit; text-decoration-thickness: 2px; text-underline-offset: .25em; }
+h1, h2 { font-weight: 600; letter-spacing: -.035em; line-height: 1; text-wrap: balance; }
+h2 { font-size: clamp(2.1rem, 4.6vw, 4rem); }
+
+/* Clipped, so the blue sheet can slide off the edge of the page. */
+.stage { overflow-x: clip; padding: 1.6rem 0 2rem; }
+.top { display: flex; justify-content: space-between; gap: 1rem; }
+h1 { font-size: clamp(2.35rem, 4.95vw, 4.45rem); margin: clamp(1.6rem, 4.2vh, 2.6rem) 0 clamp(1.2rem, 3.2vh, 2rem); }
+h1 span { display: block; }
+
+.bench { display: grid; grid-template-columns: minmax(0, 23fr) minmax(0, 18fr); column-gap: clamp(2rem, 5vw, 4.6rem); }
+.known-label { color: var(--blue-text); }
+.sheets { --h: clamp(15rem, 41vh, 24rem); --drop: 2.25rem; container-type: inline-size; position: relative; height: calc(var(--h) + var(--drop)); margin: .5rem 0 .6rem; }
+.sheets > * { --day: calc(100cqw / 23); position: absolute; }
+.blue, .red { width: calc(22 * var(--day)); height: var(--h); }
+.blue { background: var(--blue); transform: translateX(calc((var(--known) - 21) * var(--day))); transition: transform .12s ease-out; }
+.red { background: var(--red); left: var(--day); top: var(--drop); mix-blend-mode: multiply; }
+.days { inset: var(--drop) 0 var(--drop); display: grid; grid-template-columns: repeat(23, 1fr); place-items: center; }
+.days i { width: calc(.42 * var(--day)); height: var(--move); background: #fff; transition: height .3s cubic-bezier(.2, .8, .2, 1); }
+.days i.unknown { height: calc(.42 * var(--day)); }
+.shared { left: calc(var(--day) + .9rem); bottom: calc(var(--drop) + .6rem); color: #fff; font-size: 1.5rem; font-weight: 600; pointer-events: none; }
+
+/* The slider lies on the sheets; its thumb is the edge of the blue one. */
+#known {
+  --thumb: 2.75rem; left: calc(var(--day) - var(--thumb) / 2); top: 0; margin: 0;
+  width: calc(21 * var(--day) + var(--thumb)); height: calc(var(--h) + var(--drop));
+  appearance: none; background: none; cursor: ew-resize; touch-action: pan-y;
+}
+#known::-webkit-slider-runnable-track { height: 100%; }
+#known::-webkit-slider-thumb { appearance: none; width: var(--thumb); height: 100%; border: 0; background: var(--grip); }
+#known::-moz-range-thumb { width: var(--thumb); height: 100%; border: 0; border-radius: 0; background: var(--grip); }
+#known {
+  --grip: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='36' height='36'%3E%3Ccircle cx='18' cy='18' r='17' fill='%23fff'/%3E%3Cpath d='M14 12l-6 6 6 6M22 12l6 6-6 6' fill='none' stroke='%231c1238' stroke-width='2.5'/%3E%3C/svg%3E") center 2.9rem no-repeat,
+    linear-gradient(#fff, #fff) center / 3px 100% no-repeat;
+}
+.under { display: flex; justify-content: space-between; gap: 1rem; }
+.under span:last-child { color: var(--red-text); text-align: right; }
+
+.score { font-size: clamp(5rem, 13.6vw, 12.25rem); font-weight: 500; line-height: .8; letter-spacing: -.06em; margin: 1.9rem 0 1.4rem -.04em; white-space: nowrap; }
+.name { font-weight: 700; }
+#verdict { min-height: 4.35em; max-width: 34rem; }
+#chart { display: block; width: 100%; height: clamp(5.5rem, 14vh, 9rem); margin: .9rem 0 .5rem; overflow: visible; }
+#chart path { fill: none; stroke-width: 2.5; stroke-linejoin: round; vector-effect: non-scaling-stroke; mix-blend-mode: multiply; }
+#actual { stroke: var(--blue); }
+#forecast { stroke: var(--red); }
+.legend { display: flex; flex-wrap: wrap; gap: 0 1.4rem; }
+.legend :nth-child(1) { color: var(--blue-text); }
+.legend :nth-child(2) { color: var(--red-text); }
+
+.tests { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 0 2rem; margin-top: clamp(.6rem, 2.4vh, 1.6rem); font-size: 1.25rem; }
+button { font: inherit; color: inherit; background: none; border: 0; padding: .55rem 0; min-height: 2.75rem; cursor: pointer; }
+button span { padding-bottom: .2rem; background: linear-gradient(var(--red), var(--red)) left bottom / 0 3px no-repeat; transition: background-size .25s ease-out; }
+button:hover span { background-size: 100% 3px; }
+button[aria-pressed=true] { font-weight: 700; }
+button[aria-pressed=true] span { background-size: 100% 3px; }
+#market { margin-left: auto; }
+#market:active { transform: translateY(1px); }
+
+.why { background: var(--blue); color: #fff; padding: clamp(4rem, 10vw, 8.5rem) 0; }
+.why ::selection { background: var(--ink); }
+.why h2 { font-size: clamp(2.35rem, 6.4vw, 6rem); max-width: 15ch; }
+.why .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 2rem clamp(2rem, 5vw, 4.6rem); margin-top: clamp(2.5rem, 6vw, 5rem); }
+.why p { max-width: 36rem; font-size: 1.25rem; }
+.why p + p { margin-top: 1rem; }
+.projects { display: grid; grid-template-columns: repeat(11, 1fr); gap: clamp(3px, .5vw, 8px); margin-bottom: 1.2rem; }
+.projects i { aspect-ratio: 2 / 3; background: #fff; }
+.projects i.used { background: var(--both); }
+
+.real { padding: clamp(4rem, 9vw, 7.5rem) 0; }
+table { width: 100%; border-collapse: collapse; margin: clamp(2rem, 4vw, 3.5rem) 0; }
+caption { text-align: left; padding-bottom: 1rem; }
+th { width: 34%; text-align: left; font-weight: 500; font-size: 1.25rem; line-height: 1.3; padding: .7rem 2rem .7rem 0; }
+td:last-child { width: 7.5rem; text-align: right; font-size: clamp(2rem, 4vw, 3.5rem); letter-spacing: -.04em; line-height: 1; }
+td i { display: block; height: clamp(3rem, 6vw, 5.5rem); width: calc(var(--v) * 100%); background: var(--fill); }
+.real .notes { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem clamp(2rem, 5vw, 4.6rem); }
+.real .notes p { max-width: 36rem; }
+
+footer { background: var(--both); color: #fff; padding: clamp(2.5rem, 6vw, 4.5rem) 0 2rem; }
+footer :focus-visible, .why :focus-visible { outline-color: #fff; }
+footer .big { font-size: clamp(2.1rem, 4.6vw, 4rem); font-weight: 600; letter-spacing: -.035em; line-height: 1.05; }
+footer .top { flex-wrap: wrap; margin-top: clamp(2.5rem, 6vw, 4.5rem); }
+
+@media (min-width: 80rem) { #verdict { min-height: 2.9em; } }
+@media (max-width: 56rem) {
+  .bench { display: flex; flex-direction: column; }
+  .left, .right { display: contents; }
+  .score, .name { order: -2; }
+  .score { font-size: clamp(5rem, 25vw, 9rem); margin: .3rem 0 .7rem -.04em; }
+  .name { margin-bottom: 1rem; }
+  .known-label { order: -1; }
+  .sheets { --h: clamp(11rem, 30vh, 18rem); --drop: 1.5rem; }
+  #verdict { order: 2; margin-top: 1rem; }
+  #chart { order: 3; }
+  .legend { order: 4; }
+  .under { font-size: 1rem; }
+  .tests { order: 1; font-size: 1.125rem; margin-top: .2rem; gap: 0 1.5rem; }
+  #market { margin-left: 0; }
+  .why .cols, .real .notes { grid-template-columns: minmax(0, 1fr); }
+  tr { display: grid; grid-template-columns: 1fr auto; align-items: end; padding: .8rem 0; }
+  th { width: auto; padding: 0 1rem .4rem 0; font-size: 1.125rem; }
+  td { padding: 0; }
+  td:last-child { width: auto; grid-area: 1 / 2; padding-bottom: .4rem; }
+  tr td:nth-child(2) { grid-area: 2 / 1 / 3 / 3; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<main>
+<section class="stage">
+  <div class="wrap">
+    <div class="top"><span>Haykal Rubiarto</span><a href="https://github.com/haykalrubiarto/volatility-forecasting">Code and results</a></div>
+    <h1><span>This model predicted random numbers.</span> <span>It had seen most of the answer.</span></h1>
+    <div class="bench">
+      <div class="left">
+        <p class="known-label">What the model already knows</p>
+        <div class="sheets" id="sheets" style="--known:21">
+          <div class="blue"></div><div class="red"></div>
+          <div class="days" id="days" aria-hidden="true"></div>
+          <p class="shared" id="shared" aria-hidden="true"></p>
+          <input type="range" id="known" min="0" max="21" value="21" aria-label="Days of the answer the model already knows">
+        </div>
+        <p class="under"><span>Drag the sheet</span><span>What it has to predict</span></p>
+      </div>
+      <div class="right">
+        <p class="score" id="score">0.91</p>
+        <p class="name">Score (R²), where 1 is perfect</p>
+        <p id="verdict" aria-live="polite"></p>
+        <svg id="chart" viewBox="0 0 1000 300" preserveAspectRatio="none" role="img" aria-label="Volatility of a made-up market against the model’s prediction, on 250 days the model never saw">
+          <path id="actual"/><path id="forecast"/>
+        </svg>
+        <p class="legend"><span>What happened</span><span>What it predicted</span></p>
+      </div>
+      <div class="tests">
+        <button type="button" data-known="21"><span>Shortcut test</span></button>
+        <button type="button" data-known="0"><span>Fair test</span></button>
+        <button type="button" id="market"><span>New random market</span></button>
+      </div>
+    </div>
+    <noscript><p><strong>This demo needs JavaScript.</strong> The results are in the <a href="https://github.com/haykalrubiarto/volatility-forecasting">project README</a>.</p></noscript>
+  </div>
+</section>
+
+<section class="why">
+  <div class="wrap">
+    <h2>Try guessing an average when you’ve seen 21 of the 22 grades.</h2>
+    <div class="cols">
+      <div>
+        <p>You’d be very close, and it wouldn’t mean you can predict grades.</p>
+        <p>“Tomorrow’s 22-day volatility” works the same way. Volatility is how much prices jump around, and 21 of those 22 days are already in the past. The model never sees the future, so the usual checks for cheating pass.</p>
+      </div>
+      <div>
+        <div class="projects" role="img" aria-label="4 of 11 projects used the shortcut"><i class="used"></i><i class="used"></i><i class="used"></i><i class="used"></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+        <p>4 of the 11 public forecasting projects reviewed for this work used the shortcut. That’s a small, hand-picked sample, so it doesn’t show how common the problem is.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="real">
+  <div class="wrap">
+    <h2>It fools real data too.</h2>
+    <table>
+      <caption>Scores on a real S&amp;P 500 fund (SPY), 2010 to 2026</caption>
+      <tbody>
+        <tr><th scope="row">Fair test, no days known</th><td><i style="--v:.20;--fill:var(--red)"></i></td><td>0.20</td></tr>
+        <tr><th scope="row">Shortcut test, 21 days known</th><td><i style="--v:.98;--fill:var(--both)"></i></td><td>0.98</td></tr>
+        <tr><th scope="row">No model at all, just repeat yesterday’s number</th><td><i style="--v:.98;--fill:var(--blue)"></i></td><td>0.98</td></tr>
+      </tbody>
+    </table>
+    <div class="notes">
+      <p>Real volatility is a little predictable, so 0.20 is worth something. The 0.98 isn’t, because repeating yesterday’s number does just as well.</p>
+      <p>A small neural network gets fooled the same way. The project page has those results, the other broken tests and the limits.</p>
+    </div>
+  </div>
+</section>
+</main>
+<footer>
+  <div class="wrap">
+    <a class="big" href="https://github.com/haykalrubiarto/volatility-forecasting">Read the code and full results</a>
+    <div class="top"><span>Haykal Rubiarto</span><span>Every market on this page is made up in your browser.</span></div>
+  </div>
+</footer>
+
+<script>
+// Same linear model as fake_skill.py, on the same kind of noise.
+const DAYS = 4000, WINDOW = 22, LAGS = 5;
+
+function noise() {
+  return Array.from({ length: DAYS }, () =>
+    Math.sqrt(-2 * Math.log(1 - Math.random())) * Math.cos(2 * Math.PI * Math.random()));
+}
+
+function rollingVol(returns) {
+  return returns.map((_, t) => t < WINDOW - 1 ? NaN :
+    Math.sqrt(returns.slice(t - WINDOW + 1, t + 1).reduce((sum, r) => sum + r * r, 0) / WINDOW));
+}
+
+// Least squares on the last few values: train on the first 70% of days, predict the rest.
+function test(vol, known) {
+  const horizon = WINDOW - known, split = Math.floor(vol.length * 0.7);
+  const row = t => [1, ...Array.from({ length: LAGS }, (_, k) => vol[t - k])];
+  const n = LAGS + 1, A = Array.from({ length: n }, () => Array(n + 1).fill(0));
+  for (let t = WINDOW + LAGS - 2; t < split - horizon; t++) {
+    const x = row(t), y = vol[t + horizon];
+    for (let i = 0; i < n; i++) {
+      for (let j = 0; j < n; j++) A[i][j] += x[i] * x[j];
+      A[i][n] += x[i] * y;
+    }
+  }
+  for (let i = 0; i < n; i++) {
+    const p = A.slice(i).reduce((best, r, k) => Math.abs(r[i]) > Math.abs(A[best][i]) ? i + k : best, i);
+    [A[i], A[p]] = [A[p], A[i]];
+    for (let r = 0; r < n; r++) if (r !== i) {
+      const f = A[r][i] / A[i][i];
+      for (let j = i; j <= n; j++) A[r][j] -= f * A[i][j];
+    }
+  }
+  const beta = A.map((r, i) => r[n] / r[i]);
+  const actual = [], forecast = [];
+  for (let t = split; t + horizon < vol.length; t++) {
+    actual.push(vol[t + horizon]);
+    forecast.push(row(t).reduce((sum, x, i) => sum + x * beta[i], 0));
+  }
+  const mean = actual.reduce((a, b) => a + b) / actual.length;
+  const miss = actual.reduce((sum, a, i) => sum + (a - forecast[i]) ** 2, 0);
+  const spread = actual.reduce((sum, a) => sum + (a - mean) ** 2, 0);
+  return { actual, forecast, r2: 1 - miss / spread };
+}
+// --- page ---
+const $ = id => document.getElementById(id);
+const slider = $("known"), buttons = document.querySelectorAll("[data-known]");
+$("days").innerHTML = "<i></i>".repeat(WINDOW + 1);
+let returns, vol, timer;
+
+function verdict(known) {
+  if (known === 0) return "Now it’s a fair test, and there is nothing to predict. Zero or below means no better than guessing the average.";
+  if (known === WINDOW - 1) return "Looks brilliant, but only 1 of the 22 days was left to guess. The red line mostly copies the blue one, a day late.";
+  return "Same model, same random numbers. The score only moves because the model knows more or less of the answer.";
+}
+
+function draw() {
+  const known = +slider.value, { actual, forecast, r2 } = test(vol, known);
+  const a = actual.slice(-250), f = forecast.slice(-250);
+  // Fixed vertical range for this market, so moving the sheet never rescales the picture.
+  const shown = vol.slice(-280), low = Math.min(...shown), high = Math.max(...shown);
+  const line = v => "M" + v.map((y, i) =>
+    `${(i / 249 * 1000).toFixed(1)} ${(290 - (y - low) / (high - low) * 280).toFixed(1)}`).join("L");
+  $("actual").setAttribute("d", line(a));
+  $("forecast").setAttribute("d", line(f));
+  $("score").textContent = (Math.round(r2 * 100) / 100 + 0).toFixed(2).replace("-", "\u2212");
+  $("sheets").style.setProperty("--known", known);
+  // The first bar is the day before the window, which the model always knows.
+  [...$("days").children].forEach((day, i) => {
+    day.style.setProperty("--move", `${Math.min(62, 9 + Math.abs(returns.at(i - WINDOW - 1)) * 19)}%`);
+    day.classList.toggle("unknown", i > known);
+  });
+  $("shared").textContent = known === 0 ? "No days in both" : `${known} ${known === 1 ? "day" : "days"} in both`;
+  slider.setAttribute("aria-valuetext", `${known} of 22 days known`);
+  buttons.forEach(b => b.setAttribute("aria-pressed", +b.dataset.known === known));
+  if (!timer && $("verdict").textContent !== verdict(known)) $("verdict").textContent = verdict(known);
+}
+
+function slideTo(target) {
+  clearInterval(timer);
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) slider.value = target;
+  timer = setInterval(() => {
+    slider.value = +slider.value + Math.sign(target - slider.value);
+    if (+slider.value === target) { clearInterval(timer); timer = null; }
+    draw();
+  }, 45);
+}
+
+function newMarket() { returns = noise(); vol = rollingVol(returns); draw(); }
+
+slider.addEventListener("input", () => { clearInterval(timer); timer = null; draw(); });
+buttons.forEach(b => b.addEventListener("click", () => slideTo(+b.dataset.known)));
+$("market").addEventListener("click", newMarket);
+// Browsers may restore an old slider position on reload.
+slider.value = WINDOW - 1;
+newMarket();
+</script>
+</body>
+</html>

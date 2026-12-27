@@ -1,5 +1,7 @@
 # Fake skill: how a volatility model can score R² = 0.91 on pure noise
 
+**[Try it in your browser](https://haykalrubiarto.github.io/volatility-forecasting/)**: slide the sheets apart and watch the score fall.
+
 ![R² by test setup, on noise and on SPY](fake_skill.png)
 
 Many volatility forecasting projects report R² above 0.9. This one asks how much of that the
