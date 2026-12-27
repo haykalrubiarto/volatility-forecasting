@@ -11,6 +11,7 @@ python fake_skill.py           run both experiments and save fake_skill.png
 python fake_skill.py --check   self-test (no internet)
 """
 import sys
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -20,11 +21,11 @@ from torch import nn
 WINDOW = 22  # trading days in a month
 LAGS = 5
 SETUPS = {
-    "Next day, honest": "honest_day",
-    "Next day, decomposed before splitting": "decompose",
-    "Next 22 days, honest": "honest",
-    "Next 22 days, scaled before splitting": "scale",
-    "22-day window, 21 days already known": "overlap",
+    "Next day: fair test": "honest_day",
+    "Next day: decomposed before splitting": "decompose",
+    "22-day window: fair test": "honest",
+    "22-day window: scaled before splitting": "scale",
+    "22-day window: 21 days already known": "overlap",
 }
 MODELS = ["linear", "lstm"]
 
@@ -167,30 +168,45 @@ def plot(noise_r2, spy_r2, path):
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
+    from matplotlib.font_manager import FontProperties
+    from matplotlib.lines import Line2D
     from matplotlib.patches import Patch
 
-    ink, muted = "#191919", "#666666"
-    colors = {"linear": "#257de0", "lstm": "#f47230"}
-    fig, axes = plt.subplots(1, 2, figsize=(11.5, 5), sharey=True, sharex=True)
-    panels = [(axes[0], noise_r2, "Pure noise: nothing to forecast"), (axes[1], spy_r2, "SPY, 2010 to today")]
-    for ax, scores, title in panels:
-        for offset, model in zip((-0.17, 0.17), MODELS):
-            for i, score in enumerate(scores[model]):
-                ax.barh(i + offset, score, height=0.3, color=colors[model])
-                ax.text(max(score, 0) + 0.02, i + offset, f"{round(score, 2) + 0:.2f}", va="center", color=ink, fontsize=9)  # + 0 turns -0.00 into 0.00
-        ax.axvline(0, color=muted, lw=1)
-        ax.set_title(title, loc="left", color=ink, fontsize=11)
-        ax.set_xlabel("Reported R² on unseen days", color=muted)
-        ax.tick_params(colors=muted, length=0)
+    # Same colours and font as the web page.
+    paper, ink, fair, flawed = "#f1f3f8", "#1c1238", "#f15743", "#2e1b3a"
+    fonts = Path(__file__).parent / "fonts"
+
+    def font(size, weight="medium"):
+        return FontProperties(fname=fonts / f"schibsted-grotesk-{weight}.ttf", size=size)
+
+    fig, axes = plt.subplots(1, 2, figsize=(12, 6.4), sharey=True, sharex=True, facecolor=paper)
+    fig.subplots_adjust(left=0.265, right=0.975, top=0.79, bottom=0.12, wspace=0.08)
+    rows = [0, 1, 2.75, 3.75, 4.75]  # a gap between the next-day and 22-day tests
+    for ax, scores, title in [(axes[0], noise_r2, "On random numbers"), (axes[1], spy_r2, "On the S&P 500 (SPY)")]:
+        for y, (name, linear_r2, lstm_r2) in zip(rows, scores[MODELS].itertuples()):
+            ax.barh(y, linear_r2, height=0.94, color=fair if name.endswith("fair test") else flawed)
+            ax.plot(lstm_r2, y, "o", ms=10, mfc="white", mec=ink, mew=2, clip_on=False)
+            ax.text(max(linear_r2, lstm_r2, 0) + 0.05, y, f"{round(linear_r2, 2) + 0:.2f}".replace("-", "\u2212"),  # + 0 turns -0.00 into 0.00
+                    va="center", color=ink, fontproperties=font(19))
+        ax.axvline(0, color=ink, lw=1.5)
+        ax.set_title(title, loc="left", x=0.045, pad=6, color=ink, fontproperties=font(15, "bold"))
+        ax.set_facecolor(paper)
         ax.spines[:].set_visible(False)
-    axes[0].set_yticks(range(len(SETUPS)), list(SETUPS), color=ink)
-    axes[0].invert_yaxis()
-    axes[0].set_xlim(min(0, noise_r2.min().min(), spy_r2.min().min()) - 0.05, 1.12)
-    fig.suptitle("Same models, same data. The test setup creates most of the score.", x=0.01, ha="left", color=ink, fontsize=14)
-    fig.legend(handles=[Patch(color=colors["linear"], label="Linear model"), Patch(color=colors["lstm"], label="LSTM")],
-               loc="upper right", ncols=2, frameon=False)
-    fig.tight_layout(rect=(0, 0, 1, 0.97))
-    fig.savefig(path, dpi=160, facecolor="white")
+        ax.set(xticks=[], yticks=[], xlim=(-0.06, 1.2), ylim=(5.25, -0.6))
+    for y, name in zip(rows, SETUPS):
+        group, label = name.split(": ")
+        if label == "fair test":
+            fig.text(0.025, axes[0].transData.transform((0, y - 0.7))[1] / fig.bbox.height, group,
+                     va="baseline", color=ink, fontproperties=font(15, "bold"))
+        fig.text(0.025, axes[0].transData.transform((0, y))[1] / fig.bbox.height, label.capitalize(),
+                 va="center", color=ink, fontproperties=font(13.5))
+    fig.text(0.025, 0.905, "Same model, same data. Only the test changed.", color=ink, fontproperties=font(27, "bold"))
+    fig.text(0.975, 0.045, "R² on unseen days, where 1 is perfect", ha="right", color=ink, fontproperties=font(12.5))
+    fig.legend(handles=[Patch(color=fair, label="Linear model, fair test"), Patch(color=flawed, label="Linear model, flawed test"),
+                        Line2D([], [], ls="", marker="o", ms=9, mfc="white", mec=ink, mew=2, label="Neural network (LSTM)")],
+               loc="lower left", bbox_to_anchor=(0.016, 0.018), ncols=3, frameon=False, prop=font(12.5), labelcolor=ink,
+               handlelength=1.1, handleheight=1.1, columnspacing=1.6)
+    fig.savefig(path, dpi=150, facecolor=paper)
 
 
 def score_setups(returns, seed):
