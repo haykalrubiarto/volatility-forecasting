@@ -1,6 +1,6 @@
 """How much volatility forecasting "skill" can the evaluation setup invent?
 
-Experiment 1: a linear model and a small LSTM, four ways of setting up the test. Run
+Experiment 1: a linear model and a small LSTM, five ways of setting up the test. Run
 on pure noise, where there is nothing to forecast and any skill is fake, then on SPY.
 
 Experiment 2: a simulated market where the perfect forecast is known. Does the
@@ -14,14 +14,17 @@ import sys
 
 import numpy as np
 import pandas as pd
+import torch
+from torch import nn
 
 WINDOW = 22  # trading days in a month
 LAGS = 5
 SETUPS = {
-    "Honest: next 22 days": "honest",
-    "Scale before splitting": "scale",
-    "Decompose before splitting": "decompose",
-    "Target 21/22 already known": "overlap",
+    "Next day, honest": "honest_day",
+    "Next day, decomposed before splitting": "decompose",
+    "Next 22 days, honest": "honest",
+    "Next 22 days, scaled before splitting": "scale",
+    "22-day window, 21 days already known": "overlap",
 }
 MODELS = ["linear", "lstm"]
 
@@ -66,10 +69,6 @@ def linear(X, y, X_test):
 
 
 def lstm(X, y, X_test, hidden=16, epochs=20, batch=64):
-    import torch
-    from torch import nn
-
-    torch.manual_seed(0)
     torch.set_num_threads(1)  # faster than many threads on a network this small
     X, y, X_test = (torch.tensor(a, dtype=torch.float32) for a in (X[..., None], y, X_test[..., None]))
     net, head = nn.LSTM(1, hidden, batch_first=True), nn.Linear(hidden, 1)
@@ -91,7 +90,7 @@ def lstm(X, y, X_test, hidden=16, epochs=20, batch=64):
 def decompose(series):
     """Split a series into slow-to-fast parts that sum back to it, using ALL of it at once.
 
-    Plain EMD. The CEEMDAN variant scores about the same on noise (0.50 vs 0.51) but is far slower.
+    Plain EMD, the simplest member of the family that includes CEEMDAN.
     """
     from PyEMD import EMD
 
@@ -99,8 +98,11 @@ def decompose(series):
         yield pd.Series(part, index=series.index)
 
 
-def run_setup(returns, setup, model="linear"):
-    vol = rolling_vol(returns)
+def run_setup(returns, setup, model="linear", seed=0):
+    torch.manual_seed(seed)
+    vol, size = rolling_vol(returns), returns.abs()
+    if setup == "honest_day":
+        return fit_predict(size, size.shift(-1), 1, model)
     if setup == "honest":
         return fit_predict(vol, vol.shift(-WINDOW), WINDOW, model)
     if setup == "scale":
@@ -108,7 +110,6 @@ def run_setup(returns, setup, model="linear"):
     if setup == "overlap":
         return fit_predict(vol, vol.shift(-1), 1, model)
     if setup == "decompose":
-        size = returns.abs()
         predicted = sum(fit_predict(p, p.shift(-1), 1, model)[1] for p in decompose(size))
         return size.shift(-1)[predicted.index], predicted
     raise ValueError(setup)
@@ -170,13 +171,13 @@ def plot(noise_r2, spy_r2, path):
 
     ink, muted = "#191919", "#666666"
     colors = {"linear": "#257de0", "lstm": "#f47230"}
-    fig, axes = plt.subplots(1, 2, figsize=(11, 4.2), sharey=True, sharex=True)
+    fig, axes = plt.subplots(1, 2, figsize=(11.5, 5), sharey=True, sharex=True)
     panels = [(axes[0], noise_r2, "Pure noise: nothing to forecast"), (axes[1], spy_r2, "SPY, 2010 to today")]
     for ax, scores, title in panels:
         for offset, model in zip((-0.17, 0.17), MODELS):
             for i, score in enumerate(scores[model]):
                 ax.barh(i + offset, score, height=0.3, color=colors[model])
-                ax.text(max(score, 0) + 0.02, i + offset, f"{score:.2f}", va="center", color=ink, fontsize=9)
+                ax.text(max(score, 0) + 0.02, i + offset, f"{round(score, 2) + 0:.2f}", va="center", color=ink, fontsize=9)  # + 0 turns -0.00 into 0.00
         ax.axvline(0, color=muted, lw=1)
         ax.set_title(title, loc="left", color=ink, fontsize=11)
         ax.set_xlabel("Reported R² on unseen days", color=muted)
@@ -185,27 +186,28 @@ def plot(noise_r2, spy_r2, path):
     axes[0].set_yticks(range(len(SETUPS)), list(SETUPS), color=ink)
     axes[0].invert_yaxis()
     axes[0].set_xlim(min(0, noise_r2.min().min(), spy_r2.min().min()) - 0.05, 1.12)
-    fig.suptitle("Same models, same data. Only the test setup changes.", x=0.01, ha="left", color=ink, fontsize=14)
+    fig.suptitle("Same models, same data. The test setup creates most of the score.", x=0.01, ha="left", color=ink, fontsize=14)
     fig.legend(handles=[Patch(color=colors["linear"], label="Linear model"), Patch(color=colors["lstm"], label="LSTM")],
                loc="upper right", ncols=2, frameon=False)
     fig.tight_layout(rect=(0, 0, 1, 0.97))
     fig.savefig(path, dpi=160, facecolor="white")
 
 
-def score_setups(returns):
+def score_setups(returns, seed):
     """R² for every setup (rows) and model (columns)."""
-    return pd.DataFrame({m: {name: r2(*run_setup(returns, s, m)) for name, s in SETUPS.items()} for m in MODELS})
+    return pd.DataFrame({m: {name: r2(*run_setup(returns, s, m, seed)) for name, s in SETUPS.items()} for m in MODELS})
 
 
-def main(noise_runs=30, runs=200):
-    noise_runs_r2 = pd.concat({s: score_setups(noise(s)) for s in range(noise_runs)})
-    by_setup = noise_runs_r2.groupby(level=1, sort=False)
-    noise_r2 = by_setup.mean()
+def main(noise_runs=30, runs=200, spy_seeds=5):
     spy = load_returns("SPY")
-    spy_r2 = score_setups(spy)
-    table = pd.concat({"noise mean": noise_r2, "noise 5%": by_setup.quantile(0.05),
-                       "noise 95%": by_setup.quantile(0.95), "SPY": spy_r2}, axis=1)
-    print(f"\n1. Out-of-sample R², {noise_runs} noise markets and SPY\n{table.round(3).to_string()}")
+    noise_by_setup = pd.concat({s: score_setups(noise(s), s) for s in range(noise_runs)}).groupby(level=1, sort=False)
+    spy_by_setup = pd.concat({s: score_setups(spy, s) for s in range(spy_seeds)}).groupby(level=1, sort=False)
+    noise_r2, spy_r2 = noise_by_setup.mean(), spy_by_setup.mean()
+    print(f"\n1. Out-of-sample R², mean of {noise_runs} noise markets, and SPY averaged over {spy_seeds} LSTM seeds")
+    print(pd.concat({"noise": noise_r2, "noise 5%": noise_by_setup.quantile(0.05),
+                     "noise 95%": noise_by_setup.quantile(0.95)}, axis=1).round(3).to_string())
+    print(pd.concat({"SPY": spy_r2, "SPY min": spy_by_setup.min(), "SPY max": spy_by_setup.max()},
+                    axis=1).round(3).to_string())
 
     vol = rolling_vol(spy)
     actual, _ = run_setup(spy, "overlap")
@@ -223,7 +225,7 @@ def main(noise_runs=30, runs=200):
 def check():
     scores = pd.DataFrame([{s: r2(*run_setup(noise(i), s)) for s in SETUPS.values()} for i in range(20)]).mean()
     print(scores.round(3).to_string())
-    assert scores["honest"] < 0.02, "found skill in pure noise"
+    assert scores["honest"] < 0.02 and scores["honest_day"] < 0.02, "found skill in pure noise"
     # Two 22-day windows sharing 21 days have correlation 21/22 when returns are independent.
     assert abs(scores["overlap"] - (21 / 22) ** 2) < 0.03
     assert abs(scores["scale"] - scores["honest"]) < 1e-9
@@ -240,10 +242,18 @@ def check():
         moved = {s: bool(abs(run_setup(r, s, model)[1].iloc[0] - run_setup(changed, s, model)[1].iloc[0]) > 1e-9)
                  for s in SETUPS.values()}
         print(f"{model} forecast moves when the future changes:", moved)
-        assert not moved["honest"] and moved["decompose"]
+        assert not moved["honest"] and not moved["honest_day"] and moved["decompose"]
         assert not moved["overlap"], "overlap is a badly chosen question, not a leak"
 
     assert np.allclose(sum(decompose(r)), r), "parts must add back up to the series"
+
+    for seed in range(5):
+        winners = compare(*simulate_garch(seed)).idxmin().tolist()
+        assert winners == ["copy yesterday", "model"], "only QLIKE should recognise the perfect forecast"
+    r, _ = simulate_garch(0)
+    changed = r.copy()
+    changed.iloc[-1] = 50
+    pd.testing.assert_series_equal(garch_forecast(r), garch_forecast(changed))
     print("self-check passed")
 
 

@@ -12,25 +12,28 @@ The trick is to use markets where the right answer is known:
 
 ## Results
 
-**1. A linear model and a small LSTM, four test setups** (noise: average of 30 markets)
+**1. A linear model and a small LSTM, five test setups**
 
-| Setup | Noise, linear | Noise, LSTM | SPY, linear | SPY, LSTM |
+| Setup | Noise, linear | Noise, LSTM | SPY, linear | SPY, LSTM (range over 5 seeds) |
 |---|---:|---:|---:|---:|
-| Honest: forecast the next 22 days | -0.02 | -0.04 | 0.20 | 0.21 |
-| Scale the data before splitting it | -0.02 | -0.04 | 0.20 | 0.21 |
-| Decompose the series (EMD) before splitting it | 0.49 | 0.48 | 0.55 | 0.55 |
-| Forecast tomorrow's 22-day rolling volatility | 0.91 | 0.90 | 0.98 | 0.97 |
+| Next day, honest | 0.00 | 0.00 | 0.05 | 0.03 (-0.03 to 0.07) |
+| Next day, series decomposed (EMD) before splitting | 0.49 | 0.48 | 0.55 | 0.52 (0.47 to 0.55) |
+| Next 22 days, honest | -0.02 | -0.04 | 0.20 | 0.19 (0.15 to 0.23) |
+| Next 22 days, data scaled before splitting | -0.02 | -0.04 | 0.20 | 0.19 (0.15 to 0.23) |
+| Tomorrow's 22-day window, 21 days already known | 0.91 | 0.90 | 0.98 | 0.97 (0.96 to 0.98) |
 
-All values are R² on unseen days. The true value on noise is 0.
+All values are R² on unseen days. The true value on noise is 0. Noise columns average 30 markets.
+Compare each shortcut with the honest row for the same horizon.
 
-- **The setup matters far more than the model.** Switching setups moves R² by up to 0.9. Switching from
-  a linear model to an LSTM moves it by 0.02 at most.
+- **The setup matters far more than the model.** On SPY, decomposing first lifts the linear model from 0.05 to 0.55,
+  and using a mostly known target lifts it from 0.20 to 0.98. The LSTM stays within 0.08 of the
+  linear model in every SPY row, for all five seeds.
 - **The biggest problem is not a data leak.** Tomorrow's 22-day rolling volatility is 21 days
   that already happened plus one that has not. Both models pass a look-ahead test and still score
   about 0.9 on noise, in line with the (21/22)² = 0.91 that theory predicts.
-- **Copying yesterday's number scores 0.98 on SPY**, slightly ahead of the LSTM, with no model at all.
+- **Copying yesterday's number scores 0.98 on SPY**, slightly ahead of all five LSTM runs, with no model at all.
 - **Scaling too early, the most familiar warning, barely matters here.** It cannot affect least squares. It
-  does change the LSTM's forecasts, but not its score to two decimals.
+  does change the LSTM's forecasts, but not its average score to two decimals.
 - **Decomposing the full series first is a real leak.** Each past value is computed using future ones.
 
 **2. Can the score recognise a perfect forecast?** The true volatility of a simulated GARCH market
@@ -61,10 +64,8 @@ python fake_skill.py --check   # self-test, no internet needed
 
 ## Limits
 
-- The LSTM is small (16 units, last 5 values as input) and untuned, with one random seed. The near tie between
-  models is not evidence that LSTMs cannot beat linear models.
-- The decomposition row forecasts the size of the next day's move, because that is how those models are built.
-  Its honest equivalent is 0.00 on noise and 0.05 on SPY.
+- The LSTM is small (16 units, last 5 values as input) and untuned. Its similar scores
+  are not evidence that LSTMs cannot beat linear models.
 - SPY is one asset and one test period, and the GARCH comparison has no significance test.
 - Yahoo prices update daily, so SPY numbers will drift slightly.
 
