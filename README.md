@@ -27,8 +27,8 @@ No future data leaks in, so the usual look-ahead checks pass. Theory says the ov
 - **0.98 takes no model at all.** Repeating yesterday's number scores 0.98 too.
 - **Decomposing the series before splitting is a real leak.** Each past value is computed using future ones, which
   is worth about 0.49 on noise.
-- **Scaling before splitting, the most familiar warning, barely matters here.** The average score doesn't move to
-  two decimals.
+- **Scaling before splitting, the most familiar warning, barely matters here.** For the linear model that is
+  guaranteed by the maths. The neural network is the real test, and its average score doesn't move to two decimals.
 
 <details>
 <summary><b>All the numbers</b></summary>

@@ -147,6 +147,11 @@ def simulate_garch(seed, n=4000, omega=0.02, alpha=0.10, beta=0.88):
     return pd.Series(r), pd.Series(var)
 
 
+def qlike(returns, var):
+    """Each day's error for a variance forecast; lower is better."""
+    return np.log(var) + returns**2 / var
+
+
 def compare(returns, model_var):
     """Model variance vs yesterday's rolling volatility, scored two ways (lower is better)."""
     truth = rolling_vol(returns)
@@ -154,15 +159,12 @@ def compare(returns, model_var):
     days = copy.notna() & model_var.notna()
     r, v = returns[days], model_var[days]
 
-    def qlike(var):
-        return (np.log(var) + r**2 / var).mean()
-
     def rmse(vol):
         return np.sqrt(((truth[days] - vol) ** 2).mean())
 
     return pd.DataFrame({
         "RMSE vs rolling volatility": [rmse(np.sqrt(v)), rmse(copy[days])],
-        "QLIKE vs next day's return": [qlike(v), qlike(copy[days] ** 2)],
+        "QLIKE vs next day's return": [qlike(r, v).mean(), qlike(r, copy[days] ** 2).mean()],
     }, index=["model", "copy yesterday"])
 
 
@@ -274,11 +276,10 @@ def main(noise_runs=30, runs=200, spy_seeds=5):
     wins = pd.DataFrame([compare(*simulate_garch(s)).idxmin() for s in range(runs)]).eq("model").mean()
     print(f"\n2. How often each score picks the PERFECT forecast over copying yesterday, {runs} simulated markets")
     print(wins.map("{:.0%}".format).to_string())
-    print(f"\nSame comparison on SPY, model = GARCH(1,1), lower is better\n{compare(spy, garch_forecast(spy)).round(4).to_string()}")
-
-    var, copy = garch_forecast(spy), rolling_vol(spy).shift(1) ** 2
-    qlike = pd.DataFrame({"copy": np.log(copy) + spy**2 / copy, "garch": np.log(var) + spy**2 / var}).dropna()
-    print(f"GARCH's QLIKE lead on SPY: p = {p_value(qlike['copy'], qlike['garch']):.4f}")
+    garch = garch_forecast(spy)
+    print(f"\nSame comparison on SPY, model = GARCH(1,1), lower is better\n{compare(spy, garch).round(4).to_string()}")
+    loss = pd.DataFrame({"copy": qlike(spy, vol.shift(1) ** 2), "garch": qlike(spy, garch)}).dropna()
+    print(f"GARCH's QLIKE lead on SPY: p = {p_value(loss['copy'], loss['garch']):.4f}")
 
     luck = pd.DataFrame({name: is_it_luck(returns) for name, returns in assets.items()}).T
     print(f"\n3. Six assets, linear model, 22-day window\n{luck.round(4).to_string()}")
