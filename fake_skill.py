@@ -6,16 +6,22 @@ on pure noise, where there is nothing to forecast and any skill is fake, then on
 Experiment 2: a simulated market where the perfect forecast is known. Does the
 usual scoring recognise it, or does it prefer yesterday's rolling average?
 
+Experiment 3: six real assets. Does the shortcut fool all of them, and is the fair
+score more than luck?
+
 pip install yfinance arch matplotlib EMD-signal torch
-python fake_skill.py           run both experiments and save fake_skill.png
+python fake_skill.py           run every experiment and save fake_skill.png
 python fake_skill.py --check   self-test (no internet)
 """
 import sys
+import time
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import statsmodels.api as sm
 import torch
+from scipy.stats import norm
 from torch import nn
 
 WINDOW = 22  # trading days in a month
@@ -28,13 +34,19 @@ SETUPS = {
     "22-day window: 21 days already known": "overlap",
 }
 MODELS = ["linear", "lstm"]
+# Chosen before looking at any results. All six are reported.
+ASSETS = {"SPY": "US stocks", "QQQ": "Tech stocks", "TLT": "Long US bonds", "GLD": "Gold", "USO": "Oil", "BTC-USD": "Bitcoin"}
 
 
 def load_returns(ticker):
     import yfinance as yf
 
-    close = yf.download(ticker, start="2010-01-01", auto_adjust=True, progress=False)["Close"].squeeze()
-    if len(close) < 1000:
+    for wait in (2, 10, 0):  # Yahoo sometimes returns nothing on the first try
+        close = yf.download(ticker, start="2010-01-01", auto_adjust=True, progress=False)["Close"].squeeze()
+        if len(close) >= 1000:
+            break
+        time.sleep(wait)
+    else:
         sys.exit(f"Not enough price data for {ticker!r}. Check the ticker and your connection.")
     # Percent, not decimals: GARCH fitting is unstable on tiny numbers.
     return 100 * np.log(close).diff().dropna()
@@ -154,6 +166,34 @@ def compare(returns, model_var):
     }, index=["model", "copy yesterday"])
 
 
+def p_value(rival_loss, model_loss):
+    """Chance of a lead this large if the model were no better than its rival (Diebold-Mariano).
+
+    Neighbouring 22-day windows share most of their days, so 1,260 test days hold only about
+    57 separate windows. The Newey-West correction stops them counting as 1,260.
+    """
+    lead = np.asarray(rival_loss) - np.asarray(model_loss)
+    fit = sm.OLS(lead, np.ones(len(lead))).fit(cov_type="HAC", cov_kwds={"maxlags": 2 * WINDOW, "use_correction": False})
+    return norm.sf(fit.tvalues[0])
+
+
+def is_it_luck(returns):
+    """The fair 22-day test against two rivals that need no model, next to the shortcut test."""
+    vol = rolling_vol(returns)
+    actual, predicted = run_setup(returns, "honest")
+    past_average = vol.iloc[: int(len(vol) * 0.7)].mean()
+    last_month = vol[actual.index]
+    loss = (actual - predicted) ** 2
+    known, shortcut = run_setup(returns, "overlap")
+    return {
+        "shortcut R²": r2(known, shortcut),
+        "fair R²": r2(actual, predicted),
+        "last month again R²": r2(actual, last_month),
+        "p, beats past average": p_value((actual - past_average) ** 2, loss),
+        "p, beats last month again": p_value((actual - last_month) ** 2, loss),
+    }
+
+
 def garch_forecast(returns):
     from arch import arch_model
 
@@ -215,7 +255,9 @@ def score_setups(returns, seed):
 
 
 def main(noise_runs=30, runs=200, spy_seeds=5):
-    spy = load_returns("SPY")
+    # Download everything first, so a failed download stops the run before the slow part.
+    assets = {name: load_returns(ticker) for ticker, name in ASSETS.items()}
+    spy = assets["US stocks"]
     noise_by_setup = pd.concat({s: score_setups(noise(s), s) for s in range(noise_runs)}).groupby(level=1, sort=False)
     spy_by_setup = pd.concat({s: score_setups(spy, s) for s in range(spy_seeds)}).groupby(level=1, sort=False)
     noise_r2, spy_r2 = noise_by_setup.mean(), spy_by_setup.mean()
@@ -233,6 +275,13 @@ def main(noise_runs=30, runs=200, spy_seeds=5):
     print(f"\n2. How often each score picks the PERFECT forecast over copying yesterday, {runs} simulated markets")
     print(wins.map("{:.0%}".format).to_string())
     print(f"\nSame comparison on SPY, model = GARCH(1,1), lower is better\n{compare(spy, garch_forecast(spy)).round(4).to_string()}")
+
+    var, copy = garch_forecast(spy), rolling_vol(spy).shift(1) ** 2
+    qlike = pd.DataFrame({"copy": np.log(copy) + spy**2 / copy, "garch": np.log(var) + spy**2 / var}).dropna()
+    print(f"GARCH's QLIKE lead on SPY: p = {p_value(qlike['copy'], qlike['garch']):.4f}")
+
+    luck = pd.DataFrame({name: is_it_luck(returns) for name, returns in assets.items()}).T
+    print(f"\n3. Six assets, linear model, 22-day window\n{luck.round(4).to_string()}")
 
     plot(noise_r2, spy_r2, "fake_skill.png")
     print("\nSaved fake_skill.png")
@@ -270,6 +319,12 @@ def check():
     changed = r.copy()
     changed.iloc[-1] = 50
     pd.testing.assert_series_equal(garch_forecast(r), garch_forecast(changed))
+
+    # The significance test must stay quiet on noise and speak up when the skill is real.
+    false_alarms = np.mean([is_it_luck(noise(s))["p, beats past average"] < 0.05 for s in range(200)])
+    found = np.mean([is_it_luck(simulate_garch(s)[0])["p, beats past average"] < 0.05 for s in range(50)])
+    print(f"significance test: {false_alarms:.0%} false alarms on noise, finds real skill in {found:.0%} of GARCH markets")
+    assert false_alarms < 0.08 and found > 0.5
     print("self-check passed")
 
 

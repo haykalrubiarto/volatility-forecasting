@@ -47,6 +47,30 @@ fair one for the same target.
 
 </details>
 
+## Is it just the S&P 500, and is the fair score just luck?
+
+The shortcut fools every asset tested. The fair score is a different story. The assets were chosen before looking at any
+results, and all of them are shown.
+
+| | Shortcut R² | Fair R² | Beats the past average? | Beats "same as last month"? |
+|---|---:|---:|---:|---:|
+| US stocks (SPY) | 0.98 | 0.20 | **yes**, p = 0.016 | no, p = 0.13 |
+| Tech stocks (QQQ) | 0.98 | 0.18 | **yes**, p = 0.002 | no, p = 0.29 |
+| Long US bonds (TLT) | 0.98 | 0.37 | **yes**, p < 0.001 | no, p = 0.75 |
+| Gold (GLD) | 0.98 | 0.21 | **yes**, p = 0.020 | no, p = 0.07 |
+| Oil (USO) | 0.98 | 0.23 | no, p = 0.06 | **yes**, p = 0.004 |
+| Bitcoin | 0.96 | −0.74 | **yes**, p < 0.001 | no, p = 0.87 |
+
+- **The fair scores look real, but modest.** The model beats always guessing the past average on five of six
+  assets. It beats simply assuming next month will look like last month on only one.
+- **Bitcoin's −0.74 is not a typo.** It became much calmer after the training years, so the model kept guessing too high.
+  The past average did even worse.
+- **The test accounts for overlap.** Neighbouring 22-day windows share most of their days, so 1,260 test days hold only
+  about 57 separate windows. This is a one-sided Diebold-Mariano test with Newey-West errors, 5% level.
+- **The test was tested too.** Against the past average it gives false alarms on 2% of pure noise markets, and finds the
+  skill in 80% of simulated markets that have it. With six assets, only the p-values below 0.008 survive a strict
+  correction for multiple tests, so treat SPY and gold as suggestive.
+
 ## Can the score spot a perfect forecast?
 
 In 200 simulated markets the true volatility is known, so a perfect forecast exists. Here it competes with simply
@@ -58,18 +82,18 @@ repeating yesterday's 22-day average.
 | QLIKE against the next day's return | **100%** |
 
 Grading a one-day forecast against a 22-day average makes the perfect forecast lose every time. SPY shows the same
-reversal: GARCH(1,1) loses on the first score (0.254 vs 0.068) and wins on the second (0.999 vs 1.066). So a "neural
+reversal: GARCH(1,1) loses on the first score (0.254 vs 0.068) and wins on the second (0.998 vs 1.066, p = 0.006). So a "neural
 network beats GARCH" result built on the first score says little about either model.
 
 ## Run it
 
 ```bash
 pip install yfinance arch matplotlib EMD-signal torch
-python fake_skill.py           # both experiments, saves the chart (about 3 minutes)
+python fake_skill.py           # every experiment, saves the chart (about 4 minutes)
 python fake_skill.py --check   # self-test, no internet needed
 ```
 
-[`fake_skill.py`](fake_skill.py) holds both experiments. [`index.html`](index.html) is the interactive page, which
+[`fake_skill.py`](fake_skill.py) holds every experiment. [`index.html`](index.html) is the interactive page, which
 fits the same linear model live in your browser.
 
 ## Limits
@@ -78,8 +102,9 @@ fits the same linear model live in your browser.
   mostly known target, two scaled before splitting and one decomposed before splitting.
 - The LSTM is small (16 units, last 5 values as input) and untuned, so this doesn't show that LSTMs can't beat
   linear models.
-- SPY is one asset and one test period, and the GARCH comparison has no significance test.
-- Yahoo prices update daily, so SPY numbers will drift slightly.
+- There is one test period per asset, and the assets move together, so six assets are not six independent tests.
+- The neural network and GARCH were only run on SPY.
+- Yahoo prices update daily, so the real-data numbers will drift slightly.
 
 ## Related work
 
