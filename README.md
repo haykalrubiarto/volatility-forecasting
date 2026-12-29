@@ -99,7 +99,7 @@ fits the same linear model live in your browser.
 ## Limits
 
 - The 11 projects are a small, hand-picked sample, not an estimate of how common these problems are. Four used a
-  mostly known target, two scaled before splitting and one decomposed before splitting.
+  mostly known target, three scaled before splitting (one of them also among the four) and one decomposed before splitting.
 - The LSTM is small (16 units, last 5 values as input) and untuned, so this doesn't show that LSTMs can't beat
   linear models.
 - There is one test period per asset, and the assets move together, so six assets are not six independent tests.
