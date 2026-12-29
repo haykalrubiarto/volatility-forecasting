@@ -283,7 +283,7 @@ def main(noise_runs=30, runs=200, spy_seeds=5):
     luck = pd.DataFrame({name: is_it_luck(returns) for name, returns in assets.items()}).T
     print(f"\n3. Six assets, linear model, 22-day window\n{luck.round(4).to_string()}")
 
-    plot(noise_r2, spy_r2, "fake_skill.png")
+    plot(noise_r2, spy_r2, Path(__file__).with_name("fake_skill.png"))
     print("\nSaved fake_skill.png")
 
 
@@ -321,10 +321,13 @@ def check():
     pd.testing.assert_series_equal(garch_forecast(r), garch_forecast(changed))
 
     # The significance test must stay quiet on noise and speak up when the skill is real.
-    false_alarms = np.mean([is_it_luck(noise(s))["p, beats past average"] < 0.05 for s in range(200)])
-    found = np.mean([is_it_luck(simulate_garch(s)[0])["p, beats past average"] < 0.05 for s in range(50)])
+    on_noise = pd.DataFrame([is_it_luck(noise(s)) for s in range(200)])
+    false_alarms = (on_noise["p, beats past average"] < 0.05).mean()
+    found = np.mean([is_it_luck(simulate_garch(s)[0])["p, beats past average"] < 0.05 for s in range(200)])
     print(f"significance test: {false_alarms:.0%} false alarms on noise, finds real skill in {found:.0%} of GARCH markets")
     assert false_alarms < 0.08 and found > 0.5
+    # On noise last month says nothing about next month, so repeating it must lose to the model.
+    assert (on_noise["p, beats last month again"] < 0.05).mean() > 0.9
     print("self-check passed")
 
 

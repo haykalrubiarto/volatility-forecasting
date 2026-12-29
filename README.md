@@ -67,9 +67,9 @@ results, and all of them are shown.
   The past average did even worse.
 - **The test accounts for overlap.** Neighbouring 22-day windows share most of their days, so 1,260 test days hold only
   about 57 separate windows. This is a one-sided Diebold-Mariano test with Newey-West errors, 5% level.
-- **The test was tested too.** Against the past average it gives false alarms on 2% of pure noise markets, and finds the
-  skill in 80% of simulated markets that have it. With six assets, only the p-values below 0.008 survive a strict
-  correction for multiple tests, so treat SPY and gold as suggestive.
+- **The test was tested too.** Against the past average it gives false alarms on about 3% of pure noise markets, and
+  finds the skill in about three in four simulated markets that have it. With six assets, only the
+  p-values below 0.008 survive a strict correction for multiple tests, so treat SPY and gold as suggestive.
 
 ## Can the score spot a perfect forecast?
 

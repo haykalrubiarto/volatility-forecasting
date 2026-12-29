@@ -267,7 +267,7 @@ $("days").innerHTML = "<i></i>".repeat(WINDOW + 1);
 let returns, vol, timer;
 
 function verdict(known) {
-  if (known === 0) return "Now it’s a fair test, and there is nothing to predict. Zero or below means no better than guessing the average.";
+  if (known === 0) return "Now it’s a fair test, with nothing to predict. Around zero or below means no better than guessing the average.";
   if (known === WINDOW - 1) return "Looks brilliant, but only 1 of the 22 days was left to guess. The red line mostly copies the blue one, a day late.";
   return "Same model, same random numbers. The score only moves because the model knows more or less of the answer.";
 }
