@@ -264,7 +264,7 @@ def score_setups(returns, seed):
     return pd.DataFrame({m: {name: r2(*run_setup(returns, s, m, seed)) for name, s in SETUPS.items()} for m in MODELS})
 
 
-def main(noise_runs=30, runs=200, spy_seeds=20):
+def main(noise_runs=30, runs=200, spy_seeds=20, luck_runs=1000):
     # Download everything first, so a failed download stops the run before the slow part.
     assets = {name: load_returns(ticker) for ticker, name in ASSETS.items()}
     spy = assets["US stocks"]
@@ -291,8 +291,8 @@ def main(noise_runs=30, runs=200, spy_seeds=20):
 
     luck = pd.DataFrame({name: is_it_luck(returns) for name, returns in assets.items()}).T
     print(f"\n3. Six assets, linear model, 22-day window\n{luck.round(4).to_string()}")
-    false_alarms, found = how_reliable(1000)
-    print(f"Significance test on 1,000 simulated markets: {false_alarms:.1%} false alarms on noise, "
+    false_alarms, found = how_reliable(luck_runs)
+    print(f"Significance test on {luck_runs:,} simulated markets: {false_alarms:.1%} false alarms on noise, "
           f"finds real skill in {found:.1%} of GARCH markets")
 
     plot(noise_r2, spy_r2, Path(__file__).with_name("fake_skill.png"))
