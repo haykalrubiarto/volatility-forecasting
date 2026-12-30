@@ -9,9 +9,7 @@ usual scoring recognise it, or does it prefer yesterday's rolling average?
 Experiment 3: six real assets. Does the shortcut fool all of them, and is the fair
 score more than luck?
 
-pip install yfinance arch matplotlib EMD-signal torch
-python fake_skill.py           run every experiment and save fake_skill.png
-python fake_skill.py --check   self-test (no internet)
+Run `python fake_skill.py` for every experiment and the chart, `pytest` for the tests.
 """
 import sys
 import time
@@ -26,6 +24,7 @@ from torch import nn
 
 WINDOW = 22  # trading days in a month
 LAGS = 5
+START, END = "2010-01-01", "2026-12-01"  # fixed, so a rerun uses the same days
 SETUPS = {
     "Next day: fair test": "honest_day",
     "Next day: decomposed before splitting": "decompose",
@@ -42,7 +41,7 @@ def load_returns(ticker):
     import yfinance as yf
 
     for wait in (2, 10, 0):  # Yahoo sometimes returns nothing on the first try
-        close = yf.download(ticker, start="2010-01-01", auto_adjust=True, progress=False)["Close"].squeeze()
+        close = yf.download(ticker, start=START, end=END, auto_adjust=True, progress=False)["Close"].squeeze()
         if len(close) >= 1000:
             break
         time.sleep(wait)
@@ -171,8 +170,8 @@ def compare(returns, model_var):
 def p_value(rival_loss, model_loss):
     """Chance of a lead this large if the model were no better than its rival (Diebold-Mariano).
 
-    Neighbouring 22-day windows share most of their days, so 1,260 test days hold only about
-    57 separate windows. The Newey-West correction stops them counting as 1,260.
+    Neighbouring 22-day windows share most of their days, so about 1,250 test days hold only
+    57 separate windows. The Newey-West correction stops them counting as 1,250.
     """
     lead = np.asarray(rival_loss) - np.asarray(model_loss)
     fit = sm.OLS(lead, np.ones(len(lead))).fit(cov_type="HAC", cov_kwds={"maxlags": 2 * WINDOW, "use_correction": False})
@@ -194,6 +193,15 @@ def is_it_luck(returns):
         "p, beats past average": p_value((actual - past_average) ** 2, loss),
         "p, beats last month again": p_value((actual - last_month) ** 2, loss),
     }
+
+
+def how_reliable(runs):
+    """How often the past-average test calls a win on pure noise, and on markets with real skill to find."""
+    def wins(returns):
+        return is_it_luck(returns)["p, beats past average"] < 0.05
+
+    return (np.mean([wins(noise(s)) for s in range(runs)]),
+            np.mean([wins(simulate_garch(s)[0]) for s in range(runs)]))
 
 
 def garch_forecast(returns):
@@ -256,7 +264,7 @@ def score_setups(returns, seed):
     return pd.DataFrame({m: {name: r2(*run_setup(returns, s, m, seed)) for name, s in SETUPS.items()} for m in MODELS})
 
 
-def main(noise_runs=30, runs=200, spy_seeds=5):
+def main(noise_runs=30, runs=200, spy_seeds=20):
     # Download everything first, so a failed download stops the run before the slow part.
     assets = {name: load_returns(ticker) for ticker, name in ASSETS.items()}
     spy = assets["US stocks"]
@@ -283,54 +291,13 @@ def main(noise_runs=30, runs=200, spy_seeds=5):
 
     luck = pd.DataFrame({name: is_it_luck(returns) for name, returns in assets.items()}).T
     print(f"\n3. Six assets, linear model, 22-day window\n{luck.round(4).to_string()}")
+    false_alarms, found = how_reliable(1000)
+    print(f"Significance test on 1,000 simulated markets: {false_alarms:.1%} false alarms on noise, "
+          f"finds real skill in {found:.1%} of GARCH markets")
 
     plot(noise_r2, spy_r2, Path(__file__).with_name("fake_skill.png"))
     print("\nSaved fake_skill.png")
 
 
-def check():
-    scores = pd.DataFrame([{s: r2(*run_setup(noise(i), s)) for s in SETUPS.values()} for i in range(20)]).mean()
-    print(scores.round(3).to_string())
-    assert scores["honest"] < 0.02 and scores["honest_day"] < 0.02, "found skill in pure noise"
-    # Two 22-day windows sharing 21 days have correlation 21/22 when returns are independent.
-    assert abs(scores["overlap"] - (21 / 22) ** 2) < 0.03
-    assert abs(scores["scale"] - scores["honest"]) < 1e-9
-    assert scores["decompose"] > 0.3
-
-    net = {s: r2(*run_setup(noise(0), s, "lstm")) for s in ("honest", "overlap")}
-    assert net["honest"] < 0.02 and net["overlap"] > 0.85, net
-
-    # Rewrite the future and see whether the first test-day forecast moves. Only true leaks should.
-    r = noise(0)
-    changed = r.copy()
-    changed.iloc[int(len(r) * 0.7) + 1:] *= 3
-    for model in MODELS:
-        moved = {s: bool(abs(run_setup(r, s, model)[1].iloc[0] - run_setup(changed, s, model)[1].iloc[0]) > 1e-9)
-                 for s in SETUPS.values()}
-        print(f"{model} forecast moves when the future changes:", moved)
-        assert not moved["honest"] and not moved["honest_day"] and moved["decompose"]
-        assert not moved["overlap"], "overlap is a badly chosen question, not a leak"
-
-    assert np.allclose(sum(decompose(r)), r), "parts must add back up to the series"
-
-    for seed in range(5):
-        winners = compare(*simulate_garch(seed)).idxmin().tolist()
-        assert winners == ["copy yesterday", "model"], "only QLIKE should recognise the perfect forecast"
-    r, _ = simulate_garch(0)
-    changed = r.copy()
-    changed.iloc[-1] = 50
-    pd.testing.assert_series_equal(garch_forecast(r), garch_forecast(changed))
-
-    # The significance test must stay quiet on noise and speak up when the skill is real.
-    on_noise = pd.DataFrame([is_it_luck(noise(s)) for s in range(200)])
-    false_alarms = (on_noise["p, beats past average"] < 0.05).mean()
-    found = np.mean([is_it_luck(simulate_garch(s)[0])["p, beats past average"] < 0.05 for s in range(200)])
-    print(f"significance test: {false_alarms:.0%} false alarms on noise, finds real skill in {found:.0%} of GARCH markets")
-    assert false_alarms < 0.08 and found > 0.5
-    # On noise last month says nothing about next month, so repeating it must lose to the model.
-    assert (on_noise["p, beats last month again"] < 0.05).mean() > 0.9
-    print("self-check passed")
-
-
 if __name__ == "__main__":
-    check() if "--check" in sys.argv else main()
+    main()

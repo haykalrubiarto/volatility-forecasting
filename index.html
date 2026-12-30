@@ -95,9 +95,6 @@ button[aria-pressed=true] span { background-size: 100% 3px; }
 .why .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 2rem clamp(2rem, 5vw, 4.6rem); margin-top: clamp(2.5rem, 6vw, 5rem); }
 .why p { max-width: 36rem; font-size: 1.25rem; }
 .why p + p { margin-top: 1rem; }
-.projects { display: grid; grid-template-columns: repeat(11, 1fr); gap: clamp(3px, .5vw, 8px); margin-bottom: 1.2rem; }
-.projects i { aspect-ratio: 2 / 3; background: #fff; }
-.projects i.used { background: var(--both); }
 
 .real { padding: clamp(4rem, 9vw, 7.5rem) 0; }
 table { width: 100%; border-collapse: collapse; margin: clamp(2rem, 4vw, 3.5rem) 0; }
@@ -183,8 +180,8 @@ footer .top { flex-wrap: wrap; margin-top: clamp(2.5rem, 6vw, 4.5rem); }
         <p>“Tomorrow’s 22-day volatility” works the same way. Volatility is how much prices jump around, and 21 of those 22 days are already in the past. The model never sees the future, so the usual checks for cheating pass.</p>
       </div>
       <div>
-        <div class="projects" role="img" aria-label="4 of 11 projects used the shortcut"><i class="used"></i><i class="used"></i><i class="used"></i><i class="used"></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
-        <p>4 of the 11 public forecasting projects reviewed for this work used the shortcut. That’s a small, hand-picked sample, so it doesn’t show how common the problem is.</p>
+        <p>On random numbers, those 21 shared days are worth a score of about 0.91 before the model has done anything useful. The formula is (21/22)².</p>
+        <p>The fair version asks about the next 22 days, all of them still to come. On random numbers the score then drops to about zero, as it should.</p>
       </div>
     </div>
   </div>
@@ -202,8 +199,8 @@ footer .top { flex-wrap: wrap; margin-top: clamp(2.5rem, 6vw, 4.5rem); }
       </tbody>
     </table>
     <div class="notes">
-      <p>The 0.98 means nothing, because repeating yesterday’s number does just as well. The 0.20 is modest but probably real: a lead that big over guessing the past average would turn up by luck less than 2% of the time. Still, it isn’t clearly better than assuming next month will look like last month.</p>
-      <p>It isn’t only stocks. The shortcut scores 0.96 to 0.98 on tech stocks, bonds, gold, oil and Bitcoin, where fair scores run from −0.74 to 0.37. A small neural network gets fooled the same way.</p>
+      <p>The 0.98 means nothing, because repeating yesterday’s number does just as well. The 0.20 is modest but probably real: a lead that big over guessing the past average would turn up by luck less than 3% of the time. Still, it isn’t clearly better than assuming next month will look like last month.</p>
+      <p>It isn’t only stocks. The shortcut scores 0.95 to 0.98 on tech stocks, bonds, gold, oil and Bitcoin, where fair scores run from −1.08 to 0.36. A small neural network gets fooled the same way.</p>
     </div>
   </div>
 </section>
