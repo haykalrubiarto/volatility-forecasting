@@ -24,6 +24,7 @@ from torch import nn
 
 WINDOW = 22  # trading days in a month
 LAGS = 5
+START, END = "2010-01-01", "2026-12-01"  # fixed, so a rerun uses the same days
 SETUPS = {
     "Next day: fair test": "honest_day",
     "Next day: decomposed before splitting": "decompose",
@@ -40,7 +41,7 @@ def load_returns(ticker):
     import yfinance as yf
 
     for wait in (2, 10, 0):  # Yahoo sometimes returns nothing on the first try
-        close = yf.download(ticker, start="2010-01-01", auto_adjust=True, progress=False)["Close"].squeeze()
+        close = yf.download(ticker, start=START, end=END, auto_adjust=True, progress=False)["Close"].squeeze()
         if len(close) >= 1000:
             break
         time.sleep(wait)
@@ -263,7 +264,7 @@ def score_setups(returns, seed):
     return pd.DataFrame({m: {name: r2(*run_setup(returns, s, m, seed)) for name, s in SETUPS.items()} for m in MODELS})
 
 
-def main(noise_runs=30, runs=200, spy_seeds=5):
+def main(noise_runs=30, runs=200, spy_seeds=20):
     # Download everything first, so a failed download stops the run before the slow part.
     assets = {name: load_returns(ticker) for ticker, name in ASSETS.items()}
     spy = assets["US stocks"]
