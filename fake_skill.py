@@ -89,7 +89,7 @@ def lstm(X, y, X_test, hidden=16, epochs=20, batch=64):
     def forward(x):
         return head(net(x)[0][:, -1])[:, 0]
 
-    # shortcut: fixed settings, never tuned; tune on a validation period to compare models fairly
+    # Fixed settings, never tuned. Tune on a validation period to compare models fairly.
     optimizer = torch.optim.Adam([*net.parameters(), *head.parameters()], lr=0.005)
     for _ in range(epochs):
         for rows in torch.randperm(len(X)).split(batch):
@@ -200,7 +200,7 @@ def garch_forecast(returns):
     from arch import arch_model
 
     split = int(len(returns) * 0.7)
-    # shortcut: fitted once on the first 70%, refit monthly if used for real forecasts
+    # Fitted once on the first 70%. Refit monthly if used for real forecasts.
     fit = arch_model(returns, mean="Zero", vol="GARCH", p=1, q=1).fit(last_obs=split, disp="off")
     var = fit.forecast(horizon=1, start=split - 1, reindex=False).variance["h.1"]
     return var.reindex(returns.index).shift(1)
